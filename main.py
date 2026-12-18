@@ -175,15 +175,12 @@ def options_text(section: str, data: dict) -> str:
     games = data.get("games", 1)
     behavior = data.get("behavior_label", "—")
     trophy = data.get("trophy_label")
-    trophy_line = f"🏆 Трофей: <b>{trophy}</b>\n" if cfg["trophy"] else ""
     return (
         f"{cfg['emoji']} <b>{cfg['title']}</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        f"🎯 Количество игр: <b>{games}</b>\n"
-        f"👤 Порядочность: <b>{behavior}</b>\n"
-        f"{trophy_line}\n"
-        "✨ <b>Дополнительные условия</b>\n"
-        "<i>Отметьте все подходящие пункты, затем нажмите «Рассчитать».</i>"
+        "✨ <b>Дополнительные условия</b>\n\n"
+        "Выберите подходящие пункты кнопками ниже.\n"
+        "Можно отметить несколько вариантов."
     )
 
 
@@ -321,7 +318,7 @@ async def choose_section(call: CallbackQuery, state: FSMContext):
     await state.set_state(Calc.games)
 
     if call.message:
-        await call.message.edit_text(
+        await call.message.answer(
             section_text(section),
             reply_markup=games_kb(),
         )
@@ -332,7 +329,7 @@ async def show_behavior(call: CallbackQuery, state: FSMContext):
     data = await state.get_data()
     await state.set_state(Calc.behavior)
     if call.message:
-        await call.message.edit_text(
+        await call.message.answer(
             behavior_prompt(data["section"]),
             reply_markup=behavior_kb(),
         )
@@ -345,7 +342,7 @@ async def show_options(call: CallbackQuery, state: FSMContext):
     await state.set_state(Calc.options)
     latest = await state.get_data()
     if call.message:
-        await call.message.edit_text(
+        await call.message.answer(
             options_text(section, latest),
             reply_markup=options_kb(section, []),
         )
@@ -385,7 +382,7 @@ async def choose_behavior(call: CallbackQuery, state: FSMContext):
     if SECTIONS[data["section"]]["trophy"]:
         await state.set_state(Calc.trophy)
         if call.message:
-            await call.message.edit_text(
+            await call.message.answer(
                 trophy_prompt(data["section"]),
                 reply_markup=trophy_kb(),
             )
@@ -415,7 +412,7 @@ async def back_games(call: CallbackQuery, state: FSMContext):
         return
     await state.set_state(Calc.games)
     if call.message:
-        await call.message.edit_text(
+        await call.message.answer(
             section_text(data["section"]),
             reply_markup=games_kb(),
         )
@@ -430,7 +427,7 @@ async def back_behavior(call: CallbackQuery, state: FSMContext):
         return
     await state.set_state(Calc.behavior)
     if call.message:
-        await call.message.edit_text(
+        await call.message.answer(
             behavior_prompt(data["section"]),
             reply_markup=behavior_kb(),
         )
@@ -456,7 +453,7 @@ async def back_previous(call: CallbackQuery, state: FSMContext):
         markup = behavior_kb()
 
     if call.message:
-        await call.message.edit_text(text, reply_markup=markup)
+        await call.message.answer(text, reply_markup=markup)
     await call.answer()
 
 
