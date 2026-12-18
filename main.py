@@ -37,7 +37,11 @@ LP_OPTIONS = {
 LP_TROPHY_LIMIT, LP_TROPHY_PERCENT = 40, 13
 LP_BEHAVIOR_RULES = [(6000, 20), (8000, 10)]
 
-MMR_BASE_PRICE = 85
+MMR_BASE_PRICE = 100
+MMR_PRICE_TIERS = {
+    "0_2000": ("0–2000 MMR", 100),
+    "2000_3000": ("2000–3000 MMR", 180),
+}
 MMR_OPTIONS = {
     "smurf_pull": ("Смурф-пулл аккаунт", 85),
     "behavior_8000": ("Порядочность/вежливость ниже 8000", 50),
@@ -73,6 +77,7 @@ SECTIONS = {
 
 
 class Calc(StatesGroup):
+    mmr_tier = State()
     games = State()
     behavior = State()
     trophy = State()
@@ -114,7 +119,8 @@ def calculate(data: dict, section: str) -> dict:
             lines.append((name, pct))
             total_pct += pct
 
-    per_game_raw = cfg["base"] * (100 + total_pct) / 100
+    base_price = data.get("base_price", cfg["base"])
+    per_game_raw = base_price * (100 + total_pct) / 100
     per_game = round_money(per_game_raw)
 
     return {
@@ -122,7 +128,7 @@ def calculate(data: dict, section: str) -> dict:
         "pct": total_pct,
         "per_game": per_game,
         "total": per_game * data["games"],
-        "base": cfg["base"],
+        "base": base_price,
     }
 
 
@@ -140,13 +146,23 @@ def home_text() -> str:
     )
 
 
-def section_text(section: str) -> str:
+def section_text(section: str, base_price: int | None = None) -> str:
     cfg = SECTIONS[section]
+    price = cfg["base"] if base_price is None else base_price
     return (
         f"{cfg['emoji']} <b>{cfg['title']}</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        f"💵 Стоимость одной игры: <b>{cfg['base']} ₽</b>\n\n"
+        f"💵 Стоимость одной игры: <b>{price} ₽</b>\n\n"
         "🎯 Выберите количество игр:"
+    )
+
+
+def mmr_tier_prompt() -> str:
+    return (
+        "🎮 <b>БУСТ MMR</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        "🏅 <b>Выберите диапазон рейтинга</b>\n\n"
+        "От выбранного диапазона зависит базовая цена одной игры."
     )
 
 
@@ -204,17 +220,18 @@ def result_text(section: str, data: dict, result: dict) -> str:
         f"{cfg['emoji']} <b>{cfg['title']}</b>\n\n"
         "📋 <b>Детализация заказа</b>\n"
         f"▫️ Базовая цена: <b>{result['base']} ₽</b>\n"
-        f"▫️ Количество игр: <b>{data['games']}</b>\n"
-        f"▫️ Порядочность: <b>{data.get('behavior_label', data['behavior'])}</b>\n"
+        + (f"▫️ Диапазон MMR: <b>{data.get('mmr_tier_label')}</b>\n" if section == "mmr" else "")
+        + f"▫️ Количество игр: <b>{data['games']}</b>\n"
+        + f"▫️ Порядочность: <b>{data.get('behavior_label', data['behavior'])}</b>\n"
         + (f"▫️ Трофей: <b>{data.get('trophy_label', data['trophy'])}</b>\n" if cfg["trophy"] else "")
         + "\n📈 <b>Надбавки</b>\n"
         + detail_lines
         + "\n\n━━━━━━━━━━━━━━━━━━━━\n"
-        f"📊 Общая надбавка: <b>+{result['pct']}%</b>\n"
-        f"🏷 Цена за игру: <b>{result['per_game']} ₽</b>\n\n"
-        f"💰 <b>ИТОГО К ОПЛАТЕ: {result['total']} ₽</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "<i>Спасибо за обращение!</i>"
+        + f"📊 Общая надбавка: <b>+{result['pct']}%</b>\n"
+        + f"🏷 Цена за игру: <b>{result['per_game']} ₽</b>\n\n"
+        + f"💰 <b>ИТОГО К ОПЛАТЕ: {result['total']} ₽</b>\n"
+        + "━━━━━━━━━━━━━━━━━━━━\n"
+        + "<i>Спасибо за обращение!</i>"
     )
 
 
@@ -228,6 +245,14 @@ def home_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [button("🧮  Отмыв Low Priority", "section:lp")],
         [button("🎮  Буст MMR", "section:mmr")],
+    ])
+
+
+def mmr_tier_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [button("0–2000 MMR · 100 ₽/игра", "mmr_tier:0_2000")],
+        [button("2000–3000 MMR · 180 ₽/игра", "mmr_tier:2000_3000")],
+        [button("🏠 Главное меню", "menu")],
     ])
 
 
@@ -322,13 +347,21 @@ async def choose_section(call: CallbackQuery, state: FSMContext):
 
     await state.clear()
     await state.update_data(section=section)
-    await state.set_state(Calc.games)
 
-    if call.message:
-        await call.message.answer(
-            section_text(section),
-            reply_markup=games_kb(),
-        )
+    if section == "mmr":
+        await state.set_state(Calc.mmr_tier)
+        if call.message:
+            await call.message.answer(
+                mmr_tier_prompt(),
+                reply_markup=mmr_tier_kb(),
+            )
+    else:
+        await state.set_state(Calc.games)
+        if call.message:
+            await call.message.answer(
+                section_text(section),
+                reply_markup=games_kb(),
+            )
     await call.answer()
 
 
@@ -353,6 +386,29 @@ async def show_options(call: CallbackQuery, state: FSMContext):
             option_page_text(section, 0),
             reply_markup=option_page_kb(0, len(options)),
         )
+
+
+@dp.callback_query(Calc.mmr_tier, F.data.startswith("mmr_tier:"))
+async def choose_mmr_tier(call: CallbackQuery, state: FSMContext):
+    tier_key = call.data.split(":", 1)[1]
+    tier = MMR_PRICE_TIERS.get(tier_key)
+    if not tier:
+        await call.answer("Выберите диапазон кнопкой.", show_alert=True)
+        return
+
+    tier_label, base_price = tier
+    await state.update_data(
+        mmr_tier=tier_key,
+        mmr_tier_label=tier_label,
+        base_price=base_price,
+    )
+    await state.set_state(Calc.games)
+    if call.message:
+        await call.message.answer(
+            section_text("mmr", base_price),
+            reply_markup=games_kb(),
+        )
+    await call.answer(f"Выбран тариф: {base_price} ₽ за игру")
 
 
 @dp.callback_query(Calc.games, F.data.startswith("games:"))
@@ -420,7 +476,7 @@ async def back_games(call: CallbackQuery, state: FSMContext):
     await state.set_state(Calc.games)
     if call.message:
         await call.message.answer(
-            section_text(data["section"]),
+            section_text(data["section"], data.get("base_price")),
             reply_markup=games_kb(),
         )
     await call.answer()
