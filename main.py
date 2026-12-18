@@ -26,7 +26,7 @@ log = logging.getLogger("lp_price_bot")
 TOKEN = os.getenv("BOT_TOKEN")
 
 # ===== НАСТРОЙКИ ЦЕН — значения сохранены без изменений =====
-LP_BASE_PRICE = 150
+LP_BASE_PRICE = 85
 LP_OPTIONS = {
     "double": ("Жетоны двойного рейтинга", 50),
     "duo": ("Игра пати (дуо)", 50),
