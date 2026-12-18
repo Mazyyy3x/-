@@ -99,13 +99,13 @@ def calculate(data: dict, section: str) -> dict:
 
     bp = behavior_percent(data["behavior"], cfg["behavior_rules"])
     if bp:
-        lines.append((f"Порядочность {data['behavior']}", bp))
+        lines.append((f"Порядочность {data.get('behavior_label', data['behavior'])}", bp))
         total_pct += bp
 
     if cfg["trophy"] and data.get("trophy") is not None:
         limit, pct = cfg["trophy"]
         if data["trophy"] < limit:
-            lines.append((f"Трофей {data['trophy']} ур. (меньше {limit})", pct))
+            lines.append((f"Трофей: {data.get('trophy_label', data['trophy'])}", pct))
             total_pct += pct
 
     selected = set(data.get("selected", []))
@@ -151,28 +151,30 @@ def section_text(section: str) -> str:
 
 
 def behavior_prompt(section: str) -> str:
+    cfg = SECTIONS[section]
     return (
-        f"{SECTIONS[section]['emoji']} <b>{SECTIONS[section]['title']}</b>\n"
+        f"{cfg['emoji']} <b>{cfg['title']}</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
-        "👤 <b>Введите порядочность</b>\n\n"
-        "Укажите значение от <b>1 до 10000</b>."
+        "👤 <b>Порядочность аккаунта</b>\n\n"
+        "Выберите диапазон кнопкой ниже."
     )
 
 
 def trophy_prompt(section: str) -> str:
+    cfg = SECTIONS[section]
     return (
-        f"{SECTIONS[section]['emoji']} <b>{SECTIONS[section]['title']}</b>\n"
+        f"{cfg['emoji']} <b>{cfg['title']}</b>\n"
         "━━━━━━━━━━━━━━━━━━━━\n"
         "🏆 <b>Уровень трофея</b>\n\n"
-        "Введите уровень трофея аккаунта."
+        "Выберите подходящий диапазон."
     )
 
 
 def options_text(section: str, data: dict) -> str:
     cfg = SECTIONS[section]
     games = data.get("games", 1)
-    behavior = data.get("behavior", "—")
-    trophy = data.get("trophy")
+    behavior = data.get("behavior_label", "—")
+    trophy = data.get("trophy_label")
     trophy_line = f"🏆 Трофей: <b>{trophy}</b>\n" if cfg["trophy"] else ""
     return (
         f"{cfg['emoji']} <b>{cfg['title']}</b>\n"
@@ -199,8 +201,8 @@ def result_text(section: str, data: dict, result: dict) -> str:
         "📋 <b>Детализация заказа</b>\n"
         f"▫️ Базовая цена: <b>{result['base']} ₽</b>\n"
         f"▫️ Количество игр: <b>{data['games']}</b>\n"
-        f"▫️ Порядочность: <b>{data['behavior']}</b>\n"
-        + (f"▫️ Трофей: <b>{data['trophy']}</b>\n" if cfg["trophy"] else "")
+        f"▫️ Порядочность: <b>{data.get('behavior_label', data['behavior'])}</b>\n"
+        + (f"▫️ Трофей: <b>{data.get('trophy_label', data['trophy'])}</b>\n" if cfg["trophy"] else "")
         + "\n📈 <b>Надбавки</b>\n"
         + detail_lines
         + "\n\n━━━━━━━━━━━━━━━━━━━━\n"
@@ -232,22 +234,24 @@ def games_kb() -> InlineKeyboardMarkup:
         rows.append([
             button(f"{v} игр", f"games:{v}") for v in values[i:i + 3]
         ])
-    rows.append([button("✍️ Ввести другое число", "games:custom")])
     rows.append([button("⬅️ Главное меню", "menu")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def behavior_back_kb() -> InlineKeyboardMarkup:
+def behavior_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [button("⬅️ Назад к выбору игр", "back:games")],
-        [button("🏠 Главное меню", "menu")],
+        [button("🔴 1–5 999", "behavior:low")],
+        [button("🟡 6 000–7 999", "behavior:mid")],
+        [button("🟢 8 000–10 000", "behavior:high")],
+        [button("⬅️ Назад", "back:games"), button("🏠 Меню", "menu")],
     ])
 
 
-def trophy_back_kb() -> InlineKeyboardMarkup:
+def trophy_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
-        [button("⬅️ Назад", "back:behavior")],
-        [button("🏠 Главное меню", "menu")],
+        [button("🔴 Ниже 40", "trophy:low")],
+        [button("🟢 40 и выше", "trophy:high")],
+        [button("⬅️ Назад", "back:behavior"), button("🏠 Меню", "menu")],
     ])
 
 
@@ -324,46 +328,24 @@ async def choose_section(call: CallbackQuery, state: FSMContext):
     await call.answer()
 
 
-async def parse_int_message(message: Message, minimum: int, maximum: int):
-    try:
-        value = int((message.text or "").strip())
-    except (TypeError, ValueError):
-        await message.answer("⚠️ Пожалуйста, отправьте целое число.")
-        return None
-
-    if not minimum <= value <= maximum:
-        await message.answer(
-            f"⚠️ Допустимое значение: от <b>{minimum}</b> до <b>{maximum}</b>."
-        )
-        return None
-    return value
-
-
-async def ask_behavior(message: Message, state: FSMContext):
+async def show_behavior(call: CallbackQuery, state: FSMContext):
     data = await state.get_data()
     await state.set_state(Calc.behavior)
-    await message.answer(
-        behavior_prompt(data["section"]),
-        reply_markup=behavior_back_kb(),
-    )
+    if call.message:
+        await call.message.edit_text(
+            behavior_prompt(data["section"]),
+            reply_markup=behavior_kb(),
+        )
 
 
-async def ask_next_after_behavior(message: Message, state: FSMContext):
+async def show_options(call: CallbackQuery, state: FSMContext):
     data = await state.get_data()
     section = data["section"]
-    cfg = SECTIONS[section]
-
-    if cfg["trophy"]:
-        await state.set_state(Calc.trophy)
-        await message.answer(
-            trophy_prompt(section),
-            reply_markup=trophy_back_kb(),
-        )
-    else:
-        await state.update_data(trophy=None, selected=[])
-        await state.set_state(Calc.options)
-        latest = await state.get_data()
-        await message.answer(
+    await state.update_data(selected=[])
+    await state.set_state(Calc.options)
+    latest = await state.get_data()
+    if call.message:
+        await call.message.edit_text(
             options_text(section, latest),
             reply_markup=options_kb(section, []),
         )
@@ -372,64 +354,57 @@ async def ask_next_after_behavior(message: Message, state: FSMContext):
 @dp.callback_query(Calc.games, F.data.startswith("games:"))
 async def choose_games(call: CallbackQuery, state: FSMContext):
     raw = call.data.split(":", 1)[1]
-
-    if raw == "custom":
-        await call.answer()
-        if call.message:
-            await call.message.edit_text(
-                "🎯 <b>Количество игр</b>\n\n"
-                "Введите число от <b>1 до 50</b> сообщением.",
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                    [button("⬅️ Назад", "back:games")],
-                    [button("🏠 Главное меню", "menu")],
-                ]),
-            )
+    try:
+        games = int(raw)
+    except ValueError:
+        await call.answer("Выберите количество игр кнопкой.", show_alert=True)
+        return
+    if not 1 <= games <= 50:
+        await call.answer("Недопустимое количество игр.", show_alert=True)
         return
 
-    games = int(raw)
     await state.update_data(games=games)
     await call.answer(f"Выбрано: {games} игр")
+    await show_behavior(call, state)
 
+
+@dp.callback_query(Calc.behavior, F.data.startswith("behavior:"))
+async def choose_behavior(call: CallbackQuery, state: FSMContext):
+    choice = call.data.split(":", 1)[1]
+    values = {
+        "low": (5999, "1–5 999"),
+        "mid": (6000, "6 000–7 999"),
+        "high": (8000, "8 000–10 000"),
+    }
+    if choice not in values:
+        await call.answer("Выберите диапазон кнопкой.", show_alert=True)
+        return
+    value, label = values[choice]
+    await state.update_data(behavior=value, behavior_label=label)
     data = await state.get_data()
-    await state.set_state(Calc.behavior)
-    if call.message:
-        await call.message.edit_text(
-            behavior_prompt(data["section"]),
-            reply_markup=behavior_back_kb(),
-        )
+    if SECTIONS[data["section"]]["trophy"]:
+        await state.set_state(Calc.trophy)
+        if call.message:
+            await call.message.edit_text(
+                trophy_prompt(data["section"]),
+                reply_markup=trophy_kb(),
+            )
+    else:
+        await show_options(call, state)
+    await call.answer()
 
 
-@dp.message(Calc.games)
-async def custom_games(message: Message, state: FSMContext):
-    value = await parse_int_message(message, 1, 50)
-    if value is None:
+@dp.callback_query(Calc.trophy, F.data.startswith("trophy:"))
+async def choose_trophy(call: CallbackQuery, state: FSMContext):
+    choice = call.data.split(":", 1)[1]
+    values = {"low": (0, "Ниже 40"), "high": (40, "40 и выше")}
+    if choice not in values:
+        await call.answer("Выберите диапазон кнопкой.", show_alert=True)
         return
-    await state.update_data(games=value)
-    await ask_behavior(message, state)
-
-
-@dp.message(Calc.behavior)
-async def get_behavior(message: Message, state: FSMContext):
-    value = await parse_int_message(message, 1, 10000)
-    if value is None:
-        return
-    await state.update_data(behavior=value)
-    await ask_next_after_behavior(message, state)
-
-
-@dp.message(Calc.trophy)
-async def get_trophy(message: Message, state: FSMContext):
-    value = await parse_int_message(message, 0, 1000)
-    if value is None:
-        return
-    data = await state.get_data()
-    await state.update_data(trophy=value, selected=[])
-    await state.set_state(Calc.options)
-    latest = await state.get_data()
-    await message.answer(
-        options_text(data["section"], latest),
-        reply_markup=options_kb(data["section"], []),
-    )
+    value, label = values[choice]
+    await state.update_data(trophy=value, trophy_label=label)
+    await show_options(call, state)
+    await call.answer()
 
 
 @dp.callback_query(F.data == "back:games")
@@ -457,7 +432,7 @@ async def back_behavior(call: CallbackQuery, state: FSMContext):
     if call.message:
         await call.message.edit_text(
             behavior_prompt(data["section"]),
-            reply_markup=behavior_back_kb(),
+            reply_markup=behavior_kb(),
         )
     await call.answer()
 
@@ -474,11 +449,11 @@ async def back_previous(call: CallbackQuery, state: FSMContext):
     if cfg["trophy"]:
         await state.set_state(Calc.trophy)
         text = trophy_prompt(section)
-        markup = trophy_back_kb()
+        markup = trophy_kb()
     else:
         await state.set_state(Calc.behavior)
         text = behavior_prompt(section)
-        markup = behavior_back_kb()
+        markup = behavior_kb()
 
     if call.message:
         await call.message.edit_text(text, reply_markup=markup)
@@ -540,11 +515,6 @@ async def finish_calculation(call: CallbackQuery, state: FSMContext):
 @dp.callback_query(F.data.startswith("option:") | (F.data == "calculate"))
 async def stale_options_callback(call: CallbackQuery):
     await call.answer("Этот расчёт уже завершён. Нажмите «Новый расчёт».", show_alert=True)
-
-
-@dp.message(Calc.options)
-async def options_text(message: Message):
-    await message.answer("✨ Выберите условия кнопками под сообщением.")
 
 
 @dp.message()
